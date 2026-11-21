@@ -1,0 +1,65 @@
+// Spectral sensitivity function based Negative Film Emulation - made by electronsjourney
+
+DEFINE_UI_PARAMS(filmType, Film SSF, DCTLUI_COMBO_BOX, 0, {Kodak_Vision3_500T, Kodak_Vision3_250D, Kodak_EXR_200T, Kodak_EXR_100T}, {Kodak Vision3 500T, Kodak Vision3 250D, Kodak EXR 200T, Kodak EXR 100T})
+
+DEFINE_UI_PARAMS(redCouplers, Red Couplers, DCTLUI_SLIDER_FLOAT, 0.09, 0, 0.3, 0.001)
+DEFINE_UI_PARAMS(greenCouplers, Green Couplers, DCTLUI_SLIDER_FLOAT, 0.09, 0, 0.3, 0.001)
+DEFINE_UI_PARAMS(blueCouplers, Blue Couplers, DCTLUI_SLIDER_FLOAT, 0.09, 0, 0.3, 0.001)
+
+DEFINE_UI_PARAMS(redScanGain, Red Printer Light, DCTLUI_SLIDER_FLOAT, 1, 0, 2, 0.001)
+DEFINE_UI_PARAMS(greenScanGain, Green Printer Light, DCTLUI_SLIDER_FLOAT, 1, 0, 2, 0.001)
+DEFINE_UI_PARAMS(blueScanGain, Blue Printer Light, DCTLUI_SLIDER_FLOAT, 1, 0, 2, 0.001)
+
+DEFINE_UI_PARAMS(kneePre, Pre-matrix knee, DCTLUI_SLIDER_FLOAT, 20, 1, 20, 0.1)
+DEFINE_UI_PARAMS(kneeR, Red knee, DCTLUI_SLIDER_FLOAT, 10, 1, 10, 0.1)
+DEFINE_UI_PARAMS(kneeG, Green knee, DCTLUI_SLIDER_FLOAT, 10, 1, 10, 0.1)
+DEFINE_UI_PARAMS(kneeB, Blue knee, DCTLUI_SLIDER_FLOAT, 10, 1, 10, 0.1)
+
+// The film matrices
+__CONSTANT__ float FilmMatrix[4][9] = {{ 2.108164f, -0.827078f, -0.249213f, -0.627760f, 1.447166f, 0.191626f, -0.046257f, 0.072201f, 1.178381f },     //Kodak Vision3 500T
+									   { 2.399668f, -1.115135f, -0.240752f, -0.572760f, 1.374445f, 0.215488f, 0.012139f, -0.029389f, 1.233256f },     //Kodak Vision3 250D
+									   { 2.221027f, -0.934954f, -0.250366f, -0.677710f, 1.429928f, 0.270883f, -0.022059f, 0.023040f, 1.209681f },     //Kodak EXR 200T
+									   { 1.841608f, -0.678763f, -0.117483f, -0.578812f,  1.337305f,  0.267565f, -0.015827f,  0.029479f,  1.194593f}};  //Kodak EXR 100T
+
+
+__DEVICE__ float3 transform(int p_Width, int p_Height, int p_X, int p_Y, float p_R, float p_G, float p_B)
+{
+	// Variable arctangent shaper before the matrices
+	
+	float rKneePreOut = (_atan2f(p_R, kneePre)*kneePre);
+	float gKneePreOut = (_atan2f(p_G, kneePre)*kneePre);
+	float bKneePreOut = (_atan2f(p_B, kneePre)*kneePre);
+	
+	/*
+	float rKneePreOut = p_R;
+	float gKneePreOut = p_G;
+	float bKneePreOut = p_B;
+	*/
+	// Film matrix
+	float rFilmMatrixOut = FilmMatrix[filmType][0] * rKneePreOut + FilmMatrix[filmType][1] * gKneePreOut + FilmMatrix[filmType][2] * bKneePreOut;
+	float gFilmMatrixOut = FilmMatrix[filmType][3] * rKneePreOut + FilmMatrix[filmType][4] * gKneePreOut + FilmMatrix[filmType][5] * bKneePreOut;
+	float bFilmMatrixOut = FilmMatrix[filmType][6] * rKneePreOut + FilmMatrix[filmType][7] * gKneePreOut + FilmMatrix[filmType][8] * bKneePreOut;
+	
+	// Couplers matrix
+	float rCouplersOut = rFilmMatrixOut + ((-greenCouplers) * gFilmMatrixOut) + ((-blueCouplers) * bFilmMatrixOut);
+	float gCouplersOut = ((-redCouplers) * rFilmMatrixOut) + gFilmMatrixOut + ((-blueCouplers) * bFilmMatrixOut);
+	float bCouplersOut = ((-redCouplers) * rFilmMatrixOut) + ((-greenCouplers) * gFilmMatrixOut) + bFilmMatrixOut;
+	
+	// 3 channel variable arctangent shaper
+	float rKneePostOut = (_atan2f(rCouplersOut, kneeR)*kneeR);
+	float gKneePostOut = (_atan2f(gCouplersOut, kneeG)*kneeG);
+	float bKneePostOut = (_atan2f(bCouplersOut, kneeB)*kneeB);
+	
+	// Printer lights
+	float rScanGainOut = rKneePostOut * redScanGain;
+	float gScanGainOut = gKneePostOut * greenScanGain;
+	float bScanGainOut = bKneePostOut * blueScanGain;
+	
+	float3 result;
+
+	result.x = rScanGainOut;
+	result.y = gScanGainOut;
+	result.z = bScanGainOut;
+	
+	return result;
+}
